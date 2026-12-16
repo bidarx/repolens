@@ -1,7 +1,102 @@
-<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RepoLens</title><style>*{box-sizing:border-box}body{background:#0b1018;color:#e5edf8;font:16px system-ui;margin:0}main{max-width:1000px;margin:auto;padding:40px 22px}h1{font-size:48px;margin:10px 0}small,p{color:#9baec5}form{display:flex;gap:10px;margin:30px 0}input,button{font:inherit;padding:14px;border:1px solid #34465c;border-radius:8px}input{flex:1;min-width:0;background:#131d2b;color:white}button{background:#a6f0c6;color:#10271d;cursor:pointer;font-weight:bold}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}.card,section{background:#131d2b;border:1px solid #26374c;border-radius:12px;padding:20px}section{margin-top:16px}.number{font-size:30px;font-weight:700}a{color:#a6f0c6}progress{width:100%;accent-color:#a6f0c6}li{margin:12px 0}</style><main><small>BIDAR / OPEN SOURCE TOOLS</small><h1>RepoLens.</h1><p>Inspect any public GitHub repository using live GitHub REST API data.</p><form id="form"><input id="repo" aria-label="Repository owner/name" value="bidarx/mcpvigil" required><button>Analyze</button></form><p id="status" role="status"></p><div id="results"></div><p>Public data only. No token required. GitHub API rate limits apply.</p></main><script>
-const $=id=>document.getElementById(id);let seq=0;
-function node(tag,text,parent,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;parent.append(e);return e}
-async function api(path){const r=await fetch('https://api.github.com/repos/'+path,{headers:{Accept:'application/vnd.github+json'}});if(!r.ok)throw Error('GitHub API: '+r.status);return {data:await r.json(),remaining:r.headers.get('x-ratelimit-remaining')}}
-$('form').onsubmit=async e=>{e.preventDefault();const run=++seq;const raw=$('repo').value.trim().replace(/^https:\/\/github\.com\//,'').replace(/\/$/,'');$('results').replaceChildren();if(!/^[\w.-]+\/[\w.-]+$/.test(raw)){$('status').textContent='Enter owner/repository.';return}const path=raw.split('/').map(encodeURIComponent).join('/');$('status').textContent='Loading live data…';try{const base=await api(path);if(run!==seq)return;const d=base.data,root=$('results');node('h2',d.full_name,root);node('p',d.description||'No description',root);const grid=node('div','',root,'grid');for(const [label,value] of [['Stars',d.stargazers_count],['Forks',d.forks_count],['Open issues + PRs',d.open_issues_count],['Watchers',d.subscribers_count]]){const c=node('div','',grid,'card');node('small',label,c);node('div',String(value??'Unavailable'),c,'number')}const meta=node('section','',root);node('h3','Repository details',meta);node('p','Default branch: '+d.default_branch+' | License: '+(d.license?.spdx_id||'Not specified'),meta);node('p','Last push: '+new Date(d.pushed_at).toLocaleString(),meta);const a=node('a','Open on GitHub',meta);a.href='https://github.com/'+path;const sections=await Promise.allSettled([api(path+'/languages'),api(path+'/commits?per_page=5'),api(path+'/pulls?state=open&per_page=5')]);if(run!==seq)return;for(let i=0;i<sections.length;i++){const s=node('section','',root);node('h3',['Language breakdown','Recent commits','Recent open pull requests'][i],s);const result=sections[i];if(result.status==='rejected'){node('p',result.reason.message,s);continue}const data=result.value.data;if(i===0){const total=Object.values(data).reduce((a,b)=>a+b,0);for(const [name,count] of Object.entries(data)){node('p',name+' · '+(100*count/total).toFixed(1)+'%',s);const p=node('progress','',s);p.max=total;p.value=count}if(!total)node('p','No language data.',s)}else{const ul=node('ul','',s);for(const item of data)node('li',i===1?item.sha.slice(0,7)+' · '+item.commit.message.split('\n')[0]:'#'+item.number+' · '+item.title,ul);if(!data.length)node('p','No results.',s)}}$('status').textContent='Live data loaded. API requests remaining: '+(sections.filter(x=>x.status==='fulfilled'&&x.value.remaining!==null).map(x=>Number(x.value.remaining)).sort((a,b)=>a-b)[0]??base.remaining??'Unknown')}catch(err){if(run===seq)$('status').textContent=err.message}};
-</script></html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RepoLens — GitHub Repository Analytics</title>
+  <meta name="description" content="Inspect any public GitHub repository in real time using the GitHub REST API: metrics, language breakdown, releases, commits, pull requests, and community health.">
+  <meta property="og:title" content="RepoLens — Live GitHub Repository Analytics">
+  <meta property="og:description" content="Client-side GitHub REST API repository analyzer with rate-limit awareness, language distribution, releases, commits, and pull requests.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://bidarx.github.io/repolens/">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="./" aria-label="RepoLens home">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name">RepoLens</span>
+        <span class="brand-tag">REST API v3</span>
+      </a>
+      <div class="topbar-right">
+        <div id="rateBadge" class="rate-pill" title="GitHub API remaining requests for this hour">
+          <span class="dot" aria-hidden="true"></span>
+          <span id="rateText">API limit: ready</span>
+        </div>
+        <a class="nav-link" href="https://github.com/bidarx/repolens" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero" aria-label="Repository search">
+      <div class="hero-copy">
+        <p class="eyebrow">LIVE GITHUB REST API INSPECTOR</p>
+        <h1>Inspect public repositories with real-time GitHub data.</h1>
+        <p class="lead">
+          Analyze repository metrics, language distribution, latest releases, recent commits,
+          open pull requests, and open-source community health directly from your browser.
+        </p>
+      </div>
+
+      <form id="searchForm" class="search-form" novalidate>
+        <div class="input-group">
+          <label for="repoInput" class="sr-only">GitHub repository (owner/name or URL)</label>
+          <input
+            id="repoInput"
+            name="repo"
+            type="text"
+            value="bidarx/mcpvigil"
+            placeholder="owner/repository or https://github.com/owner/repository"
+            autocomplete="off"
+            spellcheck="false"
+            required
+          >
+          <button id="analyzeBtn" type="submit">Analyze</button>
+        </div>
+
+        <div class="presets" aria-label="Quick example repositories">
+          <span class="presets-label">Examples:</span>
+          <button type="button" class="chip" data-repo="bidarx/mcpvigil">bidarx/mcpvigil</button>
+          <button type="button" class="chip" data-repo="bidarx/polygauge">bidarx/polygauge</button>
+          <button type="button" class="chip" data-repo="cli/cli">cli/cli</button>
+          <button type="button" class="chip" data-repo="python/cpython">python/cpython</button>
+        </div>
+
+        <details class="token-drawer">
+          <summary>Optional: Use a personal access token in memory for 5,000 req/hr</summary>
+          <div class="token-body">
+            <label for="tokenInput" class="sr-only">GitHub Personal Access Token (session memory only)</label>
+            <input
+              id="tokenInput"
+              type="password"
+              placeholder="ghp_... or github_pat_... (kept in memory only, never saved)"
+              autocomplete="off"
+              spellcheck="false"
+            >
+            <button id="clearTokenBtn" type="button" class="btn-secondary">Clear</button>
+          </div>
+          <p class="token-note">
+            Unauthenticated requests allow 60 API calls/hour per IP. Any token entered here is sent
+            only to <code>api.github.com</code> in the current tab and is never written to storage.
+          </p>
+        </details>
+      </form>
+
+      <div id="statusBar" class="status-bar" role="status" aria-live="polite"></div>
+    </section>
+
+    <section id="dashboard" class="dashboard hidden" aria-label="Repository analysis results"></section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span>RepoLens &middot; Direct browser client for the public GitHub REST API &middot; MIT License</span>
+      <span>Public repositories only &middot; Zero tracking &middot; Built by <a href="https://github.com/bidarx" target="_blank" rel="noopener noreferrer">bidarx</a></span>
+    </div>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

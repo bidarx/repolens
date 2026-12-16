@@ -1,15 +1,19 @@
 name: Deploy RepoLens to GitHub Pages
+
 on:
   push:
     branches: [main]
   workflow_dispatch:
+
 permissions:
   contents: read
   pages: write
   id-token: write
+
 concurrency:
   group: pages
   cancel-in-progress: true
+
 jobs:
   deploy:
     environment:
@@ -19,12 +23,23 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
-      - name: Upload static site
+        with:
+          enablement: true
+
+      - name: Stage static site files
+        run: |
+          mkdir -p _site
+          cp index.html styles.css app.js _site/
+          touch _site/.nojekyll
+
+      - name: Upload static site artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: _site
+
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
